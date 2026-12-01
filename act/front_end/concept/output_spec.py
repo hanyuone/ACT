@@ -28,7 +28,7 @@ class ConceptOutputSpec(BaseOutputSpec[Tensor]):
 
     @classmethod
     def batch(cls, out_specs: Sequence[Self], out_kind: str) -> Self:
-        assert out_kind is ConceptOutKind
+        out_kind = ConceptOutKind(out_kind)
 
         match out_kind:
             case ConceptOutKind.CONFIDENCE:

@@ -272,7 +272,7 @@ class BaseFuzzer:
 
     def __init__(
         self,
-        wrapped_model: nn.Module,
+        wrapped_model: VerifiableModel,
         initial_seeds: list[LabeledInputTensor],
         property_checker: BasePropertyChecker,
         config: FuzzingConfig | None = None,
@@ -712,11 +712,12 @@ class ACTFuzzer(BaseFuzzer):
 
     def __init__(
         self,
-        wrapped_model: nn.Module,
+        wrapped_model: VerifiableModel,
         initial_seeds: list[LabeledInputTensor],
         config: FuzzingConfig | None = None,
     ):
-        self.output_spec = cast(OutputSpec, self._extract_spec(OutputSpecLayer))
+        self.output_spec = wrapped_model.output_spec.spec
+        assert self.output_spec is not None
 
         super().__init__(
             wrapped_model=wrapped_model,

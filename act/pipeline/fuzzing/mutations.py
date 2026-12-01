@@ -794,7 +794,7 @@ class MutationEngine:
                 "ascend its violation severity."
             )
         inner = model.model
-        if output_spec.kind not in LOGIT_GUIDED_KINDS:
+        if output_spec.get_kind() not in LOGIT_GUIDED_KINDS:
             return inner, output_spec, None
         leaves = [m for m in inner.modules() if next(m.children(), None) is None]
         if not leaves or not isinstance(leaves[-1], nn.Softmax):

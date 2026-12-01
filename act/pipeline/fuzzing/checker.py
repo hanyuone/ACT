@@ -10,6 +10,8 @@ License: AGPLv3+
 from __future__ import annotations
 
 import time
+from abc import abstractmethod
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import (
@@ -19,7 +21,6 @@ from typing import (
     Optional,
     Protocol,
     Self,
-    Sequence,
     Tuple,
     cast,
 )
@@ -128,6 +129,7 @@ class Counterexample(BaseCE):
 # =============================================================================
 
 class BasePropertyChecker[T]:
+    @abstractmethod
     def check(
         self,
         inputs: torch.Tensor,
@@ -211,13 +213,16 @@ class PropertyChecker(BasePropertyChecker[torch.Tensor]):
         """Flattened y_true labels, or None when the spec kind carries no label."""
         assert self.spec is not None
 
-        if self.spec.kind not in (OutKind.TOP1_ROBUST, OutKind.MARGIN_ROBUST):
+        kind = self.spec.get_kind()
+        y_true = self.spec.get_y_true()
+
+        if kind not in (OutKind.TOP1_ROBUST, OutKind.MARGIN_ROBUST):
             return None
         
-        if self.spec.y_true is None:
-            raise ValueError(f"{self.spec.kind} requires an OutputSpec with y_true")
+        if y_true is None:
+            raise ValueError(f"{kind} requires an OutputSpec with y_true")
         
-        return self.spec.y_true.reshape(-1)
+        return y_true.reshape(-1)
     
     def _build_results(
         self,
@@ -243,15 +248,17 @@ class PropertyChecker(BasePropertyChecker[torch.Tensor]):
                 # y_true is either shared across rows ([1]) or one label per row ([N]).
                 target_index = 0 if targets.numel() == 1 else spec_row
                 true_class = int(targets[target_index].item())
-            counterexamples.append(Counterexample(
-                input=inputs[i].detach().cpu(),
-                output=outputs[i].detach().cpu(),
-                seed_input=seeds.original_tensor[i].detach().cpu(),
-                kind=self.spec.kind,
-                spec_row=spec_row,
-                severity=float(severity[i].item()),
-                timestamp=timestamp,
-                true_class=true_class,
-            ))
+            counterexamples.append(
+                Counterexample(
+                    input=inputs[i].detach().cpu(),
+                    output=outputs[i].detach().cpu(),
+                    seed_input=seeds.original_tensor[i].detach().cpu(),
+                    kind=self.spec.get_kind(),
+                    spec_row=spec_row,
+                    severity=float(severity[i].item()),
+                    timestamp=timestamp,
+                    true_class=true_class,
+                )
+            )
         
         return violations_mask, counterexamples

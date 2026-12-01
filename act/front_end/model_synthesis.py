@@ -250,7 +250,7 @@ def _merge_specs_to_batch[O: BaseOutputSpec](
     else:
         batched_in = InputSpec(kind=in_kind, lb=lb, ub=ub, center=center, eps=eps)
 
-    batched_out = O.batch(out_specs, out_kind)
+    batched_out = type(out_specs[0]).batch(out_specs, out_kind)
     return batched_lt, batched_in, batched_out
 
 
@@ -309,7 +309,7 @@ def synthesize_models_and_seeds_from_specs(
     *,
     cd_group: Literal["value", "shape"] = "value",
 ) -> Tuple[
-    Dict[Tuple[str, str, str, str], nn.Module],
+    Dict[Tuple[str, str, str, str], VerifiableModel],
     Dict[Tuple[str, str, str, str], List[LabeledInputTensor]],
 ]:
     """
