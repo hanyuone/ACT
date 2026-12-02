@@ -79,7 +79,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from act.front_end.specs import InKind, InputSpec, OutKind, OutputSpec, BaseOutputSpec
+from act.front_end.specs import BaseOutputSpec, InKind, InputSpec, OutKind
 from act.front_end.verifiable_model import VerifiableModel
 from act.util.device_manager import get_default_device
 
