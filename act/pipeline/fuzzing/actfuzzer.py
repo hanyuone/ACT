@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, cast
 
 import torch
-from torch import nn
 
 from act.front_end.spec_creator_base import LabeledInputTensor
 from act.front_end.specs import InputSpec, OutputSpec
@@ -543,17 +542,17 @@ class BaseFuzzer:
 
         # 3. inference
         with torch.no_grad():
-            output = self.model(inputs)
+            output = self.model(inputs, rows=seeds.original_index)
 
         input_satisfied = output["input_satisfied_per_sample"]
-        outputs = output["output"] if isinstance(output, dict) else output
+        outputs = output["output"]
 
         # 4. violation check — returns (BoolTensor[B], List[Counterexample])
         violation_mask, counterexamples = self.property_checker.check(
             inputs=inputs,
+            input_satisfied=input_satisfied,
             outputs=outputs,
             seeds=seeds,
-            input_satisfied=input_satisfied,
         )
 
         # 5. coverage update — returns per-sample interestingness mask
