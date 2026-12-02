@@ -15,16 +15,14 @@ import os
 import time
 from dataclasses import dataclass, field, replace
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, cast
+from typing import Any, Dict, List, Optional, Tuple
 
 import torch
 
 from act.front_end.spec_creator_base import LabeledInputTensor
-from act.front_end.specs import InputSpec, OutputSpec
+from act.front_end.specs import OutputSpec
 from act.front_end.verifiable_model import (
     InputLayer,
-    InputSpecLayer,
-    OutputSpecLayer,
     VerifiableModel,
 )
 from act.pipeline.fuzzing.checker import BaseCE, BasePropertyChecker, PropertyChecker
@@ -242,7 +240,7 @@ class FuzzingReport:
         print(f"✅ Report saved to {os.path.relpath(output_dir)}")
 
 
-class BaseFuzzer:
+class BaseFuzzer[T]:
     """
     Inference-based whitebox fuzzer for neural network verification.
 
@@ -271,7 +269,7 @@ class BaseFuzzer:
 
     def __init__(
         self,
-        wrapped_model: VerifiableModel,
+        wrapped_model: VerifiableModel[T],
         initial_seeds: list[LabeledInputTensor],
         property_checker: BasePropertyChecker,
         config: FuzzingConfig | None = None,
@@ -312,8 +310,8 @@ class BaseFuzzer:
         self.model = wrapped_model.to(self.device)
 
         # Extract specs for MutationEngine (projection) and PropertyChecker (violation detection).
-        self.input_spec = cast(Optional[InputSpec], self._extract_spec(InputSpecLayer))
-        self.output_spec = cast(Optional[OutputSpec], self._extract_spec(OutputSpecLayer))
+        self.input_spec = self.model.input_spec.spec
+        self.output_spec = self.model.output_spec.spec
 
         input_layer = next(
             (layer for layer in self.model.children() if isinstance(layer, InputLayer)),
@@ -415,13 +413,6 @@ class BaseFuzzer:
     def _get_trace_ext(self) -> str:
         """Get file extension for trace storage."""
         return {"hdf5": "h5", "json": "json"}[self.config.trace_storage]
-
-    def _extract_spec(self, layer_type) -> Optional[InputSpec | OutputSpec]:
-        """Extract spec from wrapper layer by type."""
-        for layer in self.model.children():
-            if isinstance(layer, layer_type):
-                return cast(InputSpec | OutputSpec, cast(object, layer.spec))
-        return None
 
     def fuzz(self) -> FuzzingReport:
         """
@@ -706,7 +697,7 @@ class BaseFuzzer:
         return report
 
 
-class ACTFuzzer(BaseFuzzer):
+class ACTFuzzer(BaseFuzzer[torch.Tensor]):
     """Fuzzer configured with ACT's standard OutputSpec property checker."""
 
     def __init__(
@@ -716,7 +707,7 @@ class ACTFuzzer(BaseFuzzer):
         config: FuzzingConfig | None = None,
     ):
         self.output_spec = wrapped_model.output_spec.spec
-        assert self.output_spec is not None
+        assert isinstance(self.output_spec, OutputSpec)
 
         super().__init__(
             wrapped_model=wrapped_model,

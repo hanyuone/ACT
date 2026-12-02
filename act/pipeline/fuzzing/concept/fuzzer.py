@@ -1,5 +1,7 @@
 from typing import cast
 
+from torch import Tensor
+
 from act.front_end.concept.output_spec import CombinedOutputSpec
 from act.front_end.concept.verifiable_model import ConceptVerifiableModel
 from act.front_end.spec_creator_base import LabeledInputTensor
@@ -7,7 +9,7 @@ from act.pipeline.fuzzing.actfuzzer import BaseFuzzer, FuzzingConfig
 from act.pipeline.fuzzing.concept.property_checker import ConceptPropertyChecker
 
 
-class ConceptFuzzer(BaseFuzzer):
+class ConceptFuzzer(BaseFuzzer[tuple[Tensor, Tensor]]):
     def __init__(
         self,
         model: ConceptVerifiableModel,
