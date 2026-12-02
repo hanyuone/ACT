@@ -82,9 +82,9 @@ class ConceptPropertyChecker(BasePropertyChecker[tuple[torch.Tensor, torch.Tenso
     def check(
         self,
         inputs: torch.Tensor,
+        input_satisfied: torch.Tensor,
         outputs: tuple[torch.Tensor, torch.Tensor],
         seeds: FuzzingSeed,
-        input_satisfied: torch.Tensor,
     ) -> tuple[torch.Tensor, Sequence[BaseCE]]:
         if self.spec is None:
             raise ValueError("PropertyChecker requires an OutputSpec")
