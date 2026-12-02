@@ -470,7 +470,7 @@ class PGDMutation(GradientMutation):
 
         return x_adv.detach()
 
-    def mutate(self, input_tensor, model, activations=None, rows=None):
+    def mutate(self, input_tensor, model: nn.Module, activations=None, rows=None):
         """Apply PGD mutation.
         
         Runs :attr:`restarts` independent random starts and keeps, per lane,
@@ -646,7 +646,7 @@ class MutationEngine:
     """
     
     def __init__(self,
-                 model: nn.Module,
+                 model: VerifiableModel,
                  input_spec: Optional[InputSpec],
                  weights: Dict[str, float],
                  perturb_mode: str = "fixed",
@@ -667,10 +667,6 @@ class MutationEngine:
             pgd_restarts: PGD random starts per mutation.
             pgd_restarts_binarized: PGD random starts per mutation once sign
                 estimators are installed.
-        
-        Raises:
-            TypeError: If ``model`` is not a VerifiableModel.
-            ValueError: If ``model`` carries no OutputSpec, or weights are invalid.
         """
         self.model = model
         self.attack_model, self.output_spec, self.logit_sink = (
@@ -744,8 +740,8 @@ class MutationEngine:
 
     @staticmethod
     def _resolve_attack_target(
-        model: nn.Module,
-    ) -> tuple[nn.Module, OutputSpec, Optional[Dict[str, torch.Tensor]]]:
+        model: VerifiableModel,
+    ) -> tuple[nn.Module, OutputSpec, dict[str, torch.Tensor] | None]:
         """Split a wrapped model into the network to attack and the property to attack it with.
         
         The gradient strategies attack the INNER network rather than the
@@ -779,17 +775,8 @@ class MutationEngine:
             ValueError: If the wrapper carries no OutputSpec; the gradient
                 strategies have no objective without one.
         """
-        if not isinstance(model, VerifiableModel):
-            raise TypeError(
-                f"MutationEngine requires a VerifiableModel to source the attack "
-                f"objective, got {type(model).__name__}."
-            )
         output_spec = model.output_spec.spec
-        if output_spec is None:
-            raise ValueError(
-                "MutationEngine requires an OutputSpec: the gradient strategies "
-                "ascend its violation severity."
-            )
+
         inner = model.model
         if output_spec.get_kind() not in LOGIT_GUIDED_KINDS:
             return inner, output_spec, None
