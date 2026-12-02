@@ -127,7 +127,14 @@ class VerifiableModel[T](nn.Module):
     # Class-level strict mode setting (shared across all instances)
     _strict_mode: bool = False
     
-    def __init__(self, *, input_layer: InputLayer, input_spec: InputSpecLayer, model: nn.Module, output_spec: OutputSpecLayer[T]):
+    def __init__(
+        self,
+        *,
+        input_layer: InputLayer,
+        input_spec: InputSpecLayer,
+        model: nn.Module,
+        output_spec: OutputSpecLayer[T],
+    ):
         super().__init__()
         self.input_layer = input_layer
         self.input_spec = input_spec
