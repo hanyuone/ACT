@@ -736,7 +736,7 @@ class OutputSpecLayer[T](nn.Module):
         )
         return [layer], in_vars
 
-    def forward(self, y: torch.Tensor):
+    def forward(self, y: T):
         """
         Forward pass with unified constraint checking for single or batched output.
         
@@ -744,7 +744,7 @@ class OutputSpecLayer[T](nn.Module):
             Tuple of (tensor, satisfied, explanation)
             For batch=1 and batch>1: satisfied is (batch,) bool tensor
         """
-        batch_size = y.shape[0]
+        batch_size = self.spec.get_batch_size()
         violated, _severity = output_violations(y, self.spec)
         satisfied = ~violated
         n_ok = satisfied.sum().item()

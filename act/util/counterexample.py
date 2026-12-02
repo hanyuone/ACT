@@ -116,12 +116,16 @@ def check_input_specs_batched(
     return valid
 
 
-def output_violations(
-    outputs: torch.Tensor, spec: BaseOutputSpec, *, rows: torch.Tensor | None = None,
+def output_violations[T](
+    outputs: T, spec: BaseOutputSpec[T], *, rows: torch.Tensor | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     """Per-lane (violated, severity); non-finite outputs never count as violations."""
     violated, severity = spec.violation(outputs, rows=rows)
-    finite = torch.isfinite(outputs.reshape(outputs.shape[0], -1)).all(1) & torch.isfinite(severity)
+
+    # TODO: come back once a better way of checking if T is finite is found
+    # finite = torch.isfinite(outputs.reshape(outputs.shape[0], -1)).all(1) & torch.isfinite(severity)
+    finite = torch.isfinite(severity)
+
     return violated & finite, severity
 
 

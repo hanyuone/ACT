@@ -18,7 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 import math
-from typing import Any, ClassVar, Dict, List, Optional, Protocol, Self, TypeVar
+from typing import Any, ClassVar, Dict, List, Optional, Protocol, Self
 import torch
 
 ScalarTensor = torch.Tensor | float | int
@@ -421,6 +421,10 @@ class BaseOutputSpec[Y](Protocol):
         ...
 
     @abstractmethod
+    def get_batch_size(self) -> int:
+        ...
+
+    @abstractmethod
     def severity(self, y: Y, rows: torch.Tensor | None = None) -> torch.Tensor:
         ...
 
@@ -503,7 +507,7 @@ class OutputSpec(BaseOutputSpec[torch.Tensor]):
         n_out: int,
         device: torch.device,
         dtype: torch.dtype,
-    ) -> Dict[str, Any]:
+    ) -> dict[str, Any]:
         """Produce ASSERT-layer params with both high-level fields (BaB) and
         pre-encoded linear form (verify_once).
 
@@ -915,6 +919,10 @@ class OutputSpec(BaseOutputSpec[torch.Tensor]):
 
     def get_y_true(self) -> torch.Tensor | None:
         return self.y_true
+
+    def get_batch_size(self) -> int:
+        assert self.y_true is not None
+        return self.y_true.shape[0]
 
     def severity(
         self,
