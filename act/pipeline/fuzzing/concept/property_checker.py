@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Self, cast
 
 import torch
+from torch import Tensor
 
 from act.front_end.concept.output_spec import CombinedOutputSpec
 from act.pipeline.fuzzing.checker import BaseCE, BasePropertyChecker
@@ -13,10 +14,10 @@ from act.pipeline.fuzzing.corpus import FuzzingSeed
 
 @dataclass
 class ConceptCE(BaseCE):
-    input: torch.Tensor
-    output: tuple[torch.Tensor, torch.Tensor]
+    input: Tensor
+    output: tuple[Tensor, Tensor]
 
-    seed_input: torch.Tensor
+    seed_input: Tensor
     kind: str
     spec_row: int
     severity: float
@@ -70,7 +71,7 @@ class ConceptCE(BaseCE):
         )
 
 
-class ConceptPropertyChecker(BasePropertyChecker[tuple[torch.Tensor, torch.Tensor]]):
+class ConceptPropertyChecker(BasePropertyChecker[tuple[Tensor, Tensor]]):
     """
     For `(concept_preds, class_preds)` and an `output_spec`, checks
     """
@@ -81,11 +82,11 @@ class ConceptPropertyChecker(BasePropertyChecker[tuple[torch.Tensor, torch.Tenso
 
     def check(
         self,
-        inputs: torch.Tensor,
-        input_satisfied: torch.Tensor,
-        outputs: tuple[torch.Tensor, torch.Tensor],
+        inputs: Tensor,
+        input_satisfied: Tensor,
+        outputs: tuple[Tensor, Tensor],
         seeds: FuzzingSeed,
-    ) -> tuple[torch.Tensor, Sequence[BaseCE]]:
+    ) -> tuple[Tensor, Sequence[BaseCE]]:
         if self.spec is None:
             raise ValueError("PropertyChecker requires an OutputSpec")
 
@@ -118,12 +119,12 @@ class ConceptPropertyChecker(BasePropertyChecker[tuple[torch.Tensor, torch.Tenso
 
     def _build_results(
         self,
-        inputs: torch.Tensor,
-        outputs: tuple[torch.Tensor, torch.Tensor],
-        violations_mask: torch.Tensor,
-        severity: torch.Tensor,
+        inputs: Tensor,
+        outputs: tuple[Tensor, Tensor],
+        violations_mask: Tensor,
+        severity: Tensor,
         seeds: FuzzingSeed,
-    ) -> tuple[torch.Tensor, list[ConceptCE]]:
+    ) -> tuple[Tensor, list[ConceptCE]]:
         """Build Counterexample list from violation mask and return (mask, list)."""
         timestamp = time.time()
         violation_indices = violations_mask.nonzero(as_tuple=True)[0]
