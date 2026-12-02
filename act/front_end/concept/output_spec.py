@@ -74,6 +74,9 @@ class Confidence(ConceptOutputSpec):
     def get_y_true(self) -> Tensor | None:
         return self.y_true
 
+    def get_batch_size(self) -> int:
+        return self.y_true.shape[0]
+
     def severity(self, y: Tensor, rows: Tensor | None = None) -> Tensor:
         assert self.y_true is not None
 
@@ -120,6 +123,9 @@ class TopN(ConceptOutputSpec):
 
     def get_y_true(self) -> Tensor | None:
         return self.y_true
+
+    def get_batch_size(self) -> int:
+        return self.y_true.shape[0]
 
     def severity(self, y: Tensor, rows: Tensor | None = None) -> Tensor:
         """
@@ -199,6 +205,9 @@ class TopInCategory(ConceptOutputSpec):
 
     def get_y_true(self) -> Tensor | None:
         return self.y_true
+
+    def get_batch_size(self) -> int:
+        return self.top_elements.shape[0]
 
     def severity(self, y: Tensor, rows: Tensor | None = None) -> Tensor:
         """
@@ -287,6 +296,12 @@ class CombinedOutputSpec(BaseOutputSpec[tuple[Tensor, Tensor]]):
             return None
 
         return concept_y_true, class_y_true
+
+    def get_batch_size(self) -> int:
+        batch_size = self.class_spec.get_batch_size()
+        assert self.concept_spec.get_batch_size() == batch_size
+
+        return batch_size
 
     def severity(self, y: tuple[Tensor, Tensor], rows: Tensor | None = None) -> Tensor:
         concept_preds, class_preds = y

@@ -74,7 +74,10 @@ class ConceptSpecCreator(BaseSpecCreator):
         return input_specs
 
     def _create_output_specs(
-        self, num_elements: int, label: Tensor
+        self,
+        num_concepts: int,
+        concept_label: Tensor,
+        class_label: Tensor,
     ) -> list[CombinedOutputSpec]:
         """
         Args:
@@ -88,11 +91,13 @@ class ConceptSpecCreator(BaseSpecCreator):
                 case ConceptOutKind.CONFIDENCE:
                     threshold = torch.tensor([self.confidence_threshold])
                     concept_output_specs.append(
-                        Confidence(num_elements, label, threshold)
+                        Confidence(num_concepts, concept_label, threshold)
                     )
                 case ConceptOutKind.TOP_N:
                     threshold = torch.tensor([self.ranking_threshold])
-                    concept_output_specs.append(TopN(num_elements, label, threshold))
+                    concept_output_specs.append(
+                        TopN(num_concepts, concept_label, threshold)
+                    )
                 case ConceptOutKind.TOP_IN_CATEGORY:
                     num_categories = len(self.categories)
 
@@ -100,23 +105,25 @@ class ConceptSpecCreator(BaseSpecCreator):
                     is_top = torch.zeros((1, num_categories), dtype=torch.bool)
 
                     category_index = [
-                        label.item() in self.categories[i]
+                        concept_label.item() in self.categories[i]
                         for i in range(len(self.categories))
                     ].index(True)
 
-                    top_elements[0, category_index] = label.item()
+                    top_elements[0, category_index] = concept_label.item()
                     is_top[0, category_index] = True
 
                     top_in_category = TopInCategory(
-                        num_elements, self.categories, top_elements, is_top
+                        num_concepts, self.categories, top_elements, is_top
                     )
                     # Manually set `top_in_category` for now
-                    top_in_category.y_true = label
+                    top_in_category.y_true = concept_label
 
                     concept_output_specs.append(top_in_category)
 
         # Currently only supporting TOP1_ROBUST as class spec
-        class_output_specs.append(OutputSpec(kind=OutKind.TOP1_ROBUST, y_true=label))
+        class_output_specs.append(
+            OutputSpec(kind=OutKind.TOP1_ROBUST, y_true=class_label)
+        )
 
         return [
             CombinedOutputSpec(con, cls)
@@ -130,14 +137,14 @@ class ConceptSpecCreator(BaseSpecCreator):
         model_key: str,
         dataloader: DataLoader,
         model: nn.Module,
-        num_elements: int,
+        num_concepts: int,
         num_samples: int,
         start_index: int,
     ) -> SpecTuple:
         labeled_tensors = []
         spec_pairs = []
 
-        for idx, (images, masks, targets) in enumerate(dataloader):
+        for idx, (images, masks, concept_labels, class_labels) in enumerate(dataloader):
             if idx < start_index:
                 continue
             if len(labeled_tensors) >= num_samples:
@@ -146,12 +153,17 @@ class ConceptSpecCreator(BaseSpecCreator):
             # DataLoader always returns CPU tensors regardless of torch.set_default_device
             device = get_default_device()
             images = images.to(device)
-            targets = targets.to(device)
+            concept_labels = concept_labels.to(device)
+            class_labels = class_labels.to(device)
 
-            labeled_tensors.append(LabeledInputTensor(tensor=images, label=targets))
+            labeled_tensors.append(
+                LabeledInputTensor(tensor=images, label=class_labels)
+            )
 
             input_specs = self._create_input_specs(images, masks)
-            output_specs = self._create_output_specs(num_elements, targets)
+            output_specs = self._create_output_specs(
+                num_concepts, concept_labels, class_labels
+            )
 
             pairs = [(i, o) for i in input_specs for o in output_specs]
             spec_pairs.extend(pairs)
@@ -176,16 +188,15 @@ class ConceptSpecCreator(BaseSpecCreator):
         `spec_types` provided.
 
         Args:
-        - `datasets`: A list of datasets with output `(image, mask, labels)`. If generating
-          concept-level specs, provide *concept* ground-truth labels, otherwise provide
-          *class* ground-truth labels.
+        - `datasets`: A list of datasets with output `(image, mask, concept_y_true, class_y_true)`,
+          along with the total number of concepts in each corresponding dataset.
         - `models`: A list of PyTorch models.
         - `num_samples`: The number of samples to take for each dataset/model pair.
         - `start_index`: The starting index at which we take our samples.
         """
         results: list[SpecTuple] = []
 
-        for dl_key, (dataloader, num_elements) in dataloaders.items():
+        for dl_key, (dataloader, num_concepts) in dataloaders.items():
             for model_key, model in models.items():
                 print(f"Generating specs for {dl_key}, {model_key}")
                 result = self._dataset_model_spec(
@@ -193,7 +204,7 @@ class ConceptSpecCreator(BaseSpecCreator):
                     model_key,
                     dataloader,
                     model,
-                    num_elements,
+                    num_concepts,
                     num_samples,
                     start_index,
                 )
