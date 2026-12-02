@@ -95,7 +95,7 @@ from act.front_end.specs import (
 from act.util.counterexample import input_constraint_satisfied, output_violations
 
 
-class VerifiableModel[O: BaseOutputSpec](nn.Module):
+class VerifiableModel[T](nn.Module):
     """
     verification wrapper for PyTorch models.
     
@@ -127,7 +127,7 @@ class VerifiableModel[O: BaseOutputSpec](nn.Module):
     # Class-level strict mode setting (shared across all instances)
     _strict_mode: bool = False
     
-    def __init__(self, *, input_layer: InputLayer, input_spec: InputSpecLayer, model: nn.Module, output_spec: OutputSpecLayer[O]):
+    def __init__(self, *, input_layer: InputLayer, input_spec: InputSpecLayer, model: nn.Module, output_spec: OutputSpecLayer[T]):
         super().__init__()
         self.input_layer = input_layer
         self.input_spec = input_spec
@@ -653,7 +653,7 @@ class InputSpecLayer(nn.Module):
             return (x, True, f"⚠️ INPUT: Unknown kind {self.kind}")
 
 
-class OutputSpecLayer[O: BaseOutputSpec](nn.Module):
+class OutputSpecLayer[T](nn.Module):
     """
     Batched output property checker (TOP1_ROBUST, MARGIN_ROBUST, etc.).
     
@@ -671,7 +671,7 @@ class OutputSpecLayer[O: BaseOutputSpec](nn.Module):
     Forward:
         y (N, ...) → (y, satisfied (N,), explanation str)
     """
-    def __init__(self, spec: O):
+    def __init__(self, spec: BaseOutputSpec[T]):
         super().__init__()
         self.spec = spec
         self.kind = self.spec.get_kind()

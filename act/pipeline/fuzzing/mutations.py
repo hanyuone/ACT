@@ -79,7 +79,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from act.front_end.specs import InKind, InputSpec, OutKind, OutputSpec
+from act.front_end.specs import InKind, InputSpec, OutKind, OutputSpec, BaseOutputSpec
 from act.front_end.verifiable_model import VerifiableModel
 from act.util.device_manager import get_default_device
 
@@ -201,7 +201,7 @@ class MutationStrategy(ABC):
         pass
 
 
-class GradientMutation(MutationStrategy, ABC):
+class GradientMutation[T](MutationStrategy, ABC):
     """
     Base class for the gradient-guided strategies (FGSM, PGD).
 
@@ -227,7 +227,7 @@ class GradientMutation(MutationStrategy, ABC):
 
     def __init__(
         self,
-        output_spec: OutputSpec,
+        output_spec: BaseOutputSpec[T],
         perturb_size: Union[float, torch.Tensor],
         logit_sink: Optional[Dict[str, torch.Tensor]] = None,
     ):
@@ -245,7 +245,7 @@ class GradientMutation(MutationStrategy, ABC):
         self.logit_sink = logit_sink
         self.sign_stes: List[SignSTE] = []
 
-    def _attack_output(self, x: torch.Tensor, model: nn.Module) -> torch.Tensor:
+    def _attack_output(self, x: torch.Tensor, model: nn.Module) -> T:
         """Forward ``x`` and return the tensor the objective scores."""
         if self.logit_sink is None:
             return model(x)
@@ -343,7 +343,7 @@ class GradientMutation(MutationStrategy, ABC):
         )[0].detach()
 
 
-class FGSMMutation(GradientMutation):
+class FGSMMutation[T](GradientMutation):
     """
     FGSM-style gradient-guided mutation (single-step).
 
@@ -352,7 +352,7 @@ class FGSMMutation(GradientMutation):
 
     def __init__(
         self,
-        output_spec: OutputSpec,
+        output_spec: BaseOutputSpec[T],
         perturb_size: Union[float, torch.Tensor] = 8/255,
         logit_sink: Optional[Dict[str, torch.Tensor]] = None,
     ):
@@ -385,7 +385,7 @@ class FGSMMutation(GradientMutation):
         return input_tensor + perturbation
 
 
-class PGDMutation(GradientMutation):
+class PGDMutation[T](GradientMutation):
     """
     PGD-style gradient-guided mutation (iterative).
 
@@ -399,7 +399,7 @@ class PGDMutation(GradientMutation):
 
     def __init__(
         self,
-        output_spec: OutputSpec,
+        output_spec: BaseOutputSpec[T],
         perturb_size: Union[float, torch.Tensor] = 8/255,
         num_steps: int = 50,
         step_size: Optional[float] = None,
@@ -629,7 +629,7 @@ class RandomMutation(MutationStrategy):
         return input_tensor + noise
 
 
-class MutationEngine:
+class MutationEngine[T]:
     """
     Mutation engine with strategy selection and constraint projection.
     
@@ -646,7 +646,7 @@ class MutationEngine:
     """
     
     def __init__(self,
-                 model: VerifiableModel,
+                 model: VerifiableModel[T],
                  input_spec: Optional[InputSpec],
                  weights: Dict[str, float],
                  perturb_mode: str = "fixed",
@@ -740,8 +740,8 @@ class MutationEngine:
 
     @staticmethod
     def _resolve_attack_target(
-        model: VerifiableModel,
-    ) -> tuple[nn.Module, OutputSpec, dict[str, torch.Tensor] | None]:
+        model: VerifiableModel[T],
+    ) -> tuple[nn.Module, BaseOutputSpec[T], dict[str, torch.Tensor] | None]:
         """Split a wrapped model into the network to attack and the property to attack it with.
         
         The gradient strategies attack the INNER network rather than the
