@@ -15,7 +15,7 @@ class ConceptFuzzer(BaseFuzzer):
         config: FuzzingConfig,
     ):
         output_spec = model.output_spec.spec
-        assert output_spec is CombinedOutputSpec
+        assert isinstance(output_spec, CombinedOutputSpec)
 
         property_checker = ConceptPropertyChecker(cast(CombinedOutputSpec, output_spec))
 

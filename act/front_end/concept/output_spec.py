@@ -69,7 +69,7 @@ class Confidence(ConceptOutputSpec):
         self.threshold = threshold
 
     def get_kind(self) -> str:
-        return "CONFIDENCE"
+        return ConceptOutKind.CONFIDENCE.value
 
     def get_y_true(self) -> Tensor | None:
         return self.y_true
@@ -116,7 +116,7 @@ class TopN(ConceptOutputSpec):
         self.threshold = threshold
 
     def get_kind(self) -> str:
-        return "TOP_N"
+        return ConceptOutKind.TOP_N.value
 
     def get_y_true(self) -> Tensor | None:
         return self.y_true
@@ -195,7 +195,7 @@ class TopInCategory(ConceptOutputSpec):
         self.y_true = None
 
     def get_kind(self) -> str:
-        return "TOP_IN_CATEGORY"
+        return ConceptOutKind.TOP_IN_CATEGORY.value
 
     def get_y_true(self) -> Tensor | None:
         return self.y_true

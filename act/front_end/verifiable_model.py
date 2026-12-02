@@ -91,7 +91,6 @@ from act.front_end.specs import (
     InputGeometry,
     InputSpec,
     OutKind,
-    OutputSpec,
 )
 from act.util.counterexample import input_constraint_satisfied, output_violations
 
@@ -672,10 +671,10 @@ class OutputSpecLayer[O: BaseOutputSpec](nn.Module):
     Forward:
         y (N, ...) → (y, satisfied (N,), explanation str)
     """
-    def __init__(self, spec: OutputSpec):
+    def __init__(self, spec: O):
         super().__init__()
         self.spec = spec
-        self.kind = self.spec.kind
+        self.kind = self.spec.get_kind()
         self._validate_schema()
 
     def _validate_schema(self):

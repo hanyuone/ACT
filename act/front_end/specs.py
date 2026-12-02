@@ -911,7 +911,7 @@ class OutputSpec(BaseOutputSpec[torch.Tensor]):
         return slack - d_rows
 
     def get_kind(self) -> str:
-        return self.kind
+        return self.kind.value
 
     def get_y_true(self) -> torch.Tensor | None:
         return self.y_true
