@@ -91,38 +91,6 @@ def normalize_position_mask(
     return mask
 
 
-def input_constraint_satisfied(
-    x: torch.Tensor, kind: str, params: Mapping[str, Any], *,
-    geometry: InputGeometry | None = None, tolerance: float = 0.0,
-) -> torch.Tensor:
-    """Per-lane membership of ``x`` [B, ...] in one input constraint.
-
-    ``params`` tensors are already aligned with the lanes (or broadcast):
-    BOX/LINF_BALL use ``lb``/``ub``, LIN_POLY uses ``A`` ([m, n] or per-lane
-    [B, m, n]) and ``b``, plus ``lb``/``ub`` when the polytope carries its
-    enclosing box. An ``InputGeometry`` (LP_EMBEDDING, or a norm ball
-    stored on an ACT layer) takes precedence over the box form.
-    """
-    if geometry is not None:
-        return geometry.contains(x, tol=tolerance)
-    lanes = x.shape[0]  # 1-D inputs ([B]) have one value per lane, so never flatten(1)
-    flat = x.reshape(lanes, -1)
-    match kind:
-        case InKind.BOX | InKind.LINF_BALL:
-            lb, ub = params["lb"].to(x), params["ub"].to(x)
-            return ((x >= lb - tolerance) & (x <= ub + tolerance)).reshape(lanes, -1).all(1)
-        case InKind.LIN_POLY:
-            a, b = params["A"].to(x), params["b"].to(x)
-            lhs = torch.bmm(a, flat.unsqueeze(-1)).squeeze(-1) if a.dim() == 3 else flat @ a.T
-            inside = (lhs <= b).all(1)
-            if "lb" in params and "ub" in params:
-                lb, ub = params["lb"].to(x), params["ub"].to(x)
-                inside &= ((x >= lb - tolerance) & (x <= ub + tolerance)).reshape(lanes, -1).all(1)
-            return inside
-        case _:
-            raise NotImplementedError(f"Unsupported concrete input constraint: {kind}")
-
-
 class InKind(str, Enum):
     """Supported input-constraint kinds for :class:`InputSpec`.
 
@@ -413,6 +381,31 @@ class InputSpec:
             center, eps, mask = center.unsqueeze(0), eps.unsqueeze(0), mask.unsqueeze(0)
         return InputGeometry(center, eps, mask, float(self.p_norm.item()))
 
+    def encode_linear(self) -> dict[str, Any]:
+        """Encode this input constraint as parameter dictionaries for ACT layers.
+
+        The arguments mirror :meth:`OutputSpec.encode_linear` for API
+        consistency. Input parameters are already shaped by the spec, so B
+        and n_out do not change their layout.
+        """
+        params: dict[str, torch.Tensor | str | int] = {"kind": self.kind}
+        for name in ("lb", "ub", "center", "A", "b", "eps"):
+            val = getattr(self, name, None)
+            if isinstance(val, torch.Tensor):
+                params[name] = val
+        if self.kind == InKind.LP_EMBEDDING:
+            for name in ("p_norm", "perturbed_positions"):
+                val = getattr(self, name, None)
+                if not isinstance(val, torch.Tensor):
+                    raise ValueError(f"LP_EMBEDDING requires normalized {name}")
+                params[name] = val
+            center = params.get("center")
+            if not isinstance(center, torch.Tensor):
+                raise ValueError("LP_EMBEDDING requires center")
+            # Preserve the embedding axis before bounds are flattened.
+            params["embed_dim"] = center.shape[-1]
+        return params
+
     @staticmethod
     def _gather_rows(value: torch.Tensor, rows: torch.Tensor, batch_size: int, name: str) -> torch.Tensor:
         """Align a row-indexed spec tensor with candidate batch lanes."""
@@ -432,6 +425,8 @@ class InputSpec:
         rows: torch.Tensor | None = None,
     ) -> tuple[torch.Tensor, torch.Tensor, str]:
         """Return per-lane membership of candidate inputs in this spec."""
+        from act.util.counterexample import input_constraint_satisfied
+        
         batch_size = x.shape[0]
         
         if rows is None:
