@@ -21,10 +21,7 @@ import torch
 
 from act.front_end.spec_creator_base import LabeledInputTensor
 from act.front_end.specs import OutputSpec
-from act.front_end.verifiable_model import (
-    InputLayer,
-    VerifiableModel,
-)
+from act.front_end.verifiable_model import VerifiableModel
 from act.pipeline.fuzzing.checker import BaseCE, BasePropertyChecker, PropertyChecker
 from act.pipeline.fuzzing.corpus import SELECTION_STRATEGIES, FuzzingSeed, SeedCorpus
 from act.pipeline.fuzzing.coverage import CoverageTracker
@@ -293,7 +290,7 @@ class BaseFuzzer[T]:
             1. Load config → from_yaml() or provided FuzzingConfig
             2. Get device from device_manager → get_default_device()
             3. Use wrapped model directly → self.model (no spec layer stripping)
-            4. Extract specs → _extract_spec(InputSpecLayer), _extract_spec(OutputSpecLayer)
+            4. Extract input and output specs directly from self.model
             5. Determine batch size → from InputSpec bounds shape[0] (model synthesis N)
             6. Initialize components → MutationEngine, CoverageTracker, PropertyChecker, SeedCorpus
             7. Setup tracer → ExecutionTracer (if trace_level > 0)
@@ -309,15 +306,10 @@ class BaseFuzzer[T]:
         )
         self.model = wrapped_model.to(self.device)
 
-        # Extract specs for MutationEngine (projection) and PropertyChecker (violation detection).
         self.input_spec = self.model.input_spec.spec
         self.output_spec = self.model.output_spec.spec
 
-        input_layer = next(
-            (layer for layer in self.model.children() if isinstance(layer, InputLayer)),
-            None,
-        )
-        assert input_layer is not None, "ACTFuzzer requires an InputLayer"
+        input_layer = self.model.input_layer
         assert initial_seeds, "ACTFuzzer requires at least one initial seed"
         assert all(seed.tensor.shape[0] == 1 for seed in initial_seeds), (
             "Each initial_seeds[i] must represent exactly one spec row"
@@ -338,7 +330,7 @@ class BaseFuzzer[T]:
         # Batch size is determined by model synthesis (number of VNNLib instances).
         self.batch_size = (
             self.input_spec.lb.shape[0]
-            if self.input_spec and self.input_spec.lb is not None
+            if self.input_spec.lb is not None
             else len(initial_seeds)
         )
 
