@@ -86,15 +86,15 @@ from act.back_end.layer_util import create_layer
 from act.front_end.concept.output_spec import CombinedOutputSpec, ConceptOutKind
 from act.front_end.spec_creator_base import LabeledInputTensor
 from act.front_end.specs import (
+    BaseInputSpec,
     BaseOutputSpec,
     InKind,
-    InputSpec,
     OutKind,
 )
 from act.util.counterexample import output_violations
 
 
-class VerifiableModel[T](nn.Module):
+class VerifiableModel[I: BaseInputSpec, T](nn.Module):
     """
     verification wrapper for PyTorch models.
     
@@ -130,7 +130,7 @@ class VerifiableModel[T](nn.Module):
         self,
         *,
         input_layer: InputLayer,
-        input_spec: InputSpecLayer,
+        input_spec: InputSpecLayer[I],
         model: nn.Module,
         output_spec: OutputSpecLayer[T],
     ):
@@ -381,7 +381,7 @@ class InputLayer(nn.Module):
         return x
 
 
-class InputSpecLayer(nn.Module):
+class InputSpecLayer[I: BaseInputSpec](nn.Module):
     """
     Batched input constraint checker (BOX, L∞, LIN_POLY, LP_EMBEDDING).
 
@@ -418,10 +418,10 @@ class InputSpecLayer(nn.Module):
     Forward:
         x (N, ...) → (x, satisfied (N,), explanation str)
     """
-    def __init__(self, spec: InputSpec):
+    def __init__(self, spec: I):
         super().__init__()
         self.spec = spec
-        self.kind = self.spec.kind 
+        self.kind = self.spec.get_kind() 
         self._validate_schema()
 
     def _validate_schema(self):
@@ -429,7 +429,7 @@ class InputSpecLayer(nn.Module):
         enforced at ``to_act_layers()`` time via ``create_layer``.
         """
         supported = (
-            InKind.BOX, InKind.LINF_BALL, InKind.LIN_POLY, InKind.LP_EMBEDDING,
+            InKind.BOX, InKind.LINF_BALL, InKind.LIN_POLY, InKind.LP_EMBEDDING, "CONCEPT"
         )
         if self.kind not in supported:
             raise ValueError(

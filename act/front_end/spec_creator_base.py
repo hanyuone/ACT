@@ -14,13 +14,13 @@ import logging
 import torch
 from torch import nn
 
-from act.front_end.specs import InputSpec, OutputSpec, InKind, OutKind, BaseOutputSpec
+from act.front_end.specs import BaseInputSpec, InputSpec, OutputSpec, InKind, OutKind, BaseOutputSpec
 from act.config.config import FrontEndConfig
 
 
 logger = logging.getLogger(__name__)
 
-type SpecTuple = tuple[str, str, nn.Module, list[LabeledInputTensor], Sequence[tuple[InputSpec, BaseOutputSpec]]]
+type SpecTuple[I: BaseInputSpec, T] = tuple[str, str, nn.Module, list[LabeledInputTensor], Sequence[tuple[I, BaseOutputSpec[T]]]]
 
 @dataclass
 class LabeledInputTensor:

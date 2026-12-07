@@ -188,8 +188,30 @@ class InputGeometry:
         return torch.where(inside, candidate, center).reshape_as(x)
 
 
+class BaseInputSpec(Protocol):
+    @abstractmethod
+    def get_kind(self) -> str:
+        ...
+
+    @abstractmethod
+    def satisfied(self, x: torch.Tensor, rows: torch.Tensor | None = None) -> tuple[torch.Tensor, torch.Tensor, str]:
+        ...
+
+    @abstractmethod
+    def encode_linear(self) -> dict[str, Any]:
+        ...
+
+    @abstractmethod
+    def project(self, tensor: torch.Tensor, indices: torch.Tensor | None = None) -> torch.Tensor:
+        ...
+
+    @classmethod
+    @abstractmethod
+    def batch(cls, in_specs: Sequence[Self], in_kind: str) -> Self:
+        ...
+
 @dataclass
-class InputSpec:
+class InputSpec(BaseInputSpec):
     """Input perturbation specification for a single verification instance.
 
     Supports two perturbation regimes:
@@ -392,30 +414,8 @@ class InputSpec:
             center, eps, mask = center.unsqueeze(0), eps.unsqueeze(0), mask.unsqueeze(0)
         return InputGeometry(center, eps, mask, float(self.p_norm.item()))
 
-    def encode_linear(self) -> dict[str, Any]:
-        """Encode this input constraint as parameter dictionaries for ACT layers.
-
-        The arguments mirror :meth:`OutputSpec.encode_linear` for API
-        consistency. Input parameters are already shaped by the spec, so B
-        and n_out do not change their layout.
-        """
-        params: dict[str, torch.Tensor | str | int] = {"kind": self.kind}
-        for name in ("lb", "ub", "center", "A", "b", "eps"):
-            val = getattr(self, name, None)
-            if isinstance(val, torch.Tensor):
-                params[name] = val
-        if self.kind == InKind.LP_EMBEDDING:
-            for name in ("p_norm", "perturbed_positions"):
-                val = getattr(self, name, None)
-                if not isinstance(val, torch.Tensor):
-                    raise ValueError(f"LP_EMBEDDING requires normalized {name}")
-                params[name] = val
-            center = params.get("center")
-            if not isinstance(center, torch.Tensor):
-                raise ValueError("LP_EMBEDDING requires center")
-            # Preserve the embedding axis before bounds are flattened.
-            params["embed_dim"] = center.shape[-1]
-        return params
+    def get_kind(self) -> str:
+        return self.kind
 
     @staticmethod
     def _gather_rows(value: torch.Tensor, rows: torch.Tensor, batch_size: int, name: str) -> torch.Tensor:
@@ -653,6 +653,128 @@ class InputSpec:
                 return self._project_polytope(tensor, indices)
             
             return tensor
+    
+    def encode_linear(self) -> dict[str, Any]:
+        """Encode this input constraint as parameter dictionaries for ACT layers.
+
+        The arguments mirror :meth:`OutputSpec.encode_linear` for API
+        consistency. Input parameters are already shaped by the spec, so B
+        and n_out do not change their layout.
+        """
+        params: dict[str, torch.Tensor | str | int] = {"kind": self.kind}
+        for name in ("lb", "ub", "center", "A", "b", "eps"):
+            val = getattr(self, name, None)
+            if isinstance(val, torch.Tensor):
+                params[name] = val
+        if self.kind == InKind.LP_EMBEDDING:
+            for name in ("p_norm", "perturbed_positions"):
+                val = getattr(self, name, None)
+                if not isinstance(val, torch.Tensor):
+                    raise ValueError(f"LP_EMBEDDING requires normalized {name}")
+                params[name] = val
+            center = params.get("center")
+            if not isinstance(center, torch.Tensor):
+                raise ValueError("LP_EMBEDDING requires center")
+            # Preserve the embedding axis before bounds are flattened.
+            params["embed_dim"] = center.shape[-1]
+        return params
+
+    @classmethod
+    def _assert_same_center_shape(cls, in_specs: Sequence[Self]) -> None:
+        """Require every ball spec to carry a center of the first spec's shape."""
+        first_center = in_specs[0].center
+        assert first_center is not None
+        assert all(s.center is not None and s.center.shape == first_center.shape for s in in_specs), \
+            f"InputSpec.center shape mismatch: {[s.center.shape if s.center is not None else None for s in in_specs]}"
+
+    @classmethod
+    def batch(cls, in_specs: Sequence[Self], in_kind: str) -> Self:
+        assert isinstance(in_kind, InKind)
+        
+        # Merge input specs based on kind
+        p_norm: torch.Tensor | None = None
+        perturbed_positions: torch.Tensor | None = None
+        if in_kind == InKind.BOX:
+            # Assert all lb/ub tensors have the same shape
+            if len(in_specs) > 1:
+                first_lb_shape = in_specs[0].lb.shape
+                assert all(s.lb.shape == first_lb_shape for s in in_specs), \
+                    f"InputSpec.lb shape mismatch: {[s.lb.shape for s in in_specs]}"
+                assert all(s.ub.shape == first_lb_shape for s in in_specs), \
+                    f"InputSpec.ub shape mismatch: {[s.ub.shape for s in in_specs]}"
+            
+            lb = torch.cat([s.lb for s in in_specs], dim=0)
+            ub = torch.cat([s.ub for s in in_specs], dim=0)
+            center, eps = None, None
+        elif in_kind == InKind.LINF_BALL:
+            InputSpec._assert_same_center_shape(in_specs)
+            
+            centers: List[torch.Tensor] = []
+            lbs: List[torch.Tensor] = []
+            ubs: List[torch.Tensor] = []
+            eps_values: List[torch.Tensor] = []
+            for spec in in_specs:
+                assert spec.center is not None and spec.eps is not None
+                centers.append(spec.center)
+                lbs.append(torch.clamp(spec.center - spec.eps, 0))
+                ubs.append(torch.clamp(spec.center + spec.eps, 1))
+                eps_values.append(spec.eps.reshape(-1)[0])
+            center = torch.cat(centers, dim=0)
+            lb = torch.cat(lbs, dim=0)
+            ub = torch.cat(ubs, dim=0)
+            eps = torch.stack(eps_values)
+            eps = eps.reshape(center.shape[0], *([1] * (center.ndim - 1)))
+        elif in_kind == InKind.LP_EMBEDDING:
+            InputSpec._assert_same_center_shape(in_specs)
+    
+            centers = []
+            lbs = []
+            ubs = []
+            eps_values = []
+            position_masks = []
+            p_norm_values = []
+            for spec in in_specs:
+                assert spec.center is not None and spec.eps is not None
+                spec_lb, spec_ub = spec.materialize_box_seed()
+                centers.append(spec.center)
+                lbs.append(spec_lb)
+                ubs.append(spec_ub)
+                eps_values.append(spec.eps.reshape(-1)[0])
+                position_masks.append((spec_lb != spec_ub).any(dim=-1))
+                p_norm = spec.p_norm if isinstance(spec.p_norm, torch.Tensor) else torch.tensor([float(spec.p_norm)])
+                p_norm_values.append(p_norm.reshape(-1)[0])
+    
+            center = torch.cat(centers, dim=0)
+            lb = torch.cat(lbs, dim=0)
+            ub = torch.cat(ubs, dim=0)
+            eps = torch.stack(eps_values).reshape(center.shape[0], *([1] * (center.ndim - 1)))
+            p_norm = torch.stack(p_norm_values)
+            perturbed_positions = torch.cat(position_masks, dim=0)
+        elif in_kind == InKind.LIN_POLY:
+            # Grouped one lane at a time (see synthesize_models_and_seeds_from_specs).
+            (spec,) = in_specs
+            lb, ub, center, eps = spec.lb, spec.ub, None, None
+        else:
+            raise NotImplementedError(f"Batching for {in_kind} not implemented")
+        
+        # Create batched spec objects
+        if in_kind == InKind.LP_EMBEDDING:
+            assert p_norm is not None and perturbed_positions is not None
+            batched_in = cls(
+                kind=in_kind,
+                lb=lb,
+                ub=ub,
+                center=center,
+                eps=eps,
+                p_norm=p_norm,
+                perturbed_positions=perturbed_positions,
+            )
+        elif in_kind == InKind.LIN_POLY:
+            batched_in = in_specs[0]
+        else:
+            batched_in = cls(kind=in_kind, lb=lb, ub=ub, center=center, eps=eps)
+
+        return batched_in
 
 
 def normalize_input_geometry(

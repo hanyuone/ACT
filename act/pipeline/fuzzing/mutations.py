@@ -79,7 +79,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from act.front_end.specs import BaseOutputSpec, InKind, InputSpec, OutKind
+from act.front_end.specs import BaseInputSpec, BaseOutputSpec, InKind, InputSpec, OutKind
 from act.front_end.verifiable_model import VerifiableModel
 from act.util.device_manager import get_default_device
 
@@ -627,7 +627,7 @@ class RandomMutation(MutationStrategy):
         return input_tensor + noise
 
 
-class MutationEngine[T]:
+class MutationEngine[I: BaseInputSpec, T]:
     """
     Mutation engine with strategy selection and constraint projection.
     
@@ -645,8 +645,8 @@ class MutationEngine[T]:
     
     def __init__(
         self,
-        model: VerifiableModel[T],
-        input_spec: InputSpec | None,
+        model: VerifiableModel[I, T],
+        input_spec: I | None,
         weights: dict[str, float],
         perturb_mode: str = "fixed",
         perturb_scale: float = 0.1,
@@ -740,7 +740,7 @@ class MutationEngine[T]:
 
     @staticmethod
     def _resolve_attack_target(
-        model: VerifiableModel[T],
+        model: VerifiableModel[I, T],
     ) -> tuple[nn.Module, BaseOutputSpec[T], dict[str, torch.Tensor] | None]:
         """Split a wrapped model into the network to attack and the property to attack it with.
         
@@ -863,12 +863,14 @@ class MutationEngine[T]:
         # Extract bounds based on InputSpec kind
         # BOX: explicit lb/ub bounds define the feasible region directly
         # LINF_BALL: feasible region is [center - eps, center + eps] (L∞ ball around center)
-        if self.input_spec.kind == InKind.BOX:
+        if self.input_spec.get_kind() == InKind.BOX:
+            assert isinstance(self.input_spec, InputSpec)
             # BOX constraints: lb and ub are directly specified
             assert self.input_spec.lb is not None and self.input_spec.ub is not None
             lb = self.input_spec.lb
             ub = self.input_spec.ub
-        elif self.input_spec.kind == InKind.LINF_BALL:
+        elif self.input_spec.get_kind() == InKind.LINF_BALL:
+            assert isinstance(self.input_spec, InputSpec)
             # L∞ ball constraints: range is 2*eps around center point
             # The feasible region is all points x such that ||x - center||_∞ <= eps
             assert self.input_spec.center is not None and self.input_spec.eps is not None
@@ -876,12 +878,13 @@ class MutationEngine[T]:
             eps = torch.as_tensor(self.input_spec.eps, device=center.device, dtype=center.dtype)
             lb = center - eps
             ub = center + eps
-        elif self.input_spec.kind == InKind.LP_EMBEDDING:
+        elif self.input_spec.get_kind() == InKind.LP_EMBEDDING:
+            assert isinstance(self.input_spec, InputSpec)
             lb, ub = self.input_spec.materialize_box_seed()
         else:
             print(
                 f"[MutationEngine] Unsupported InputSpec kind "
-                f"'{self.input_spec.kind}', falling back to fixed "
+                f"'{self.input_spec.get_kind()}', falling back to fixed "
                 "perturb_size=0.01"
             )
             return 0.01
@@ -905,7 +908,7 @@ class MutationEngine[T]:
             if isinstance(module, (nn.ReLU, nn.Linear, nn.Conv2d)):
                 module.register_forward_hook(make_hook(name))
                 
-    def mutate(self, seeds: 'FuzzingSeed') -> torch.Tensor:
+    def mutate(self, seeds: FuzzingSeed) -> torch.Tensor:
         """
         Apply mutation to seeds.
         
@@ -940,7 +943,7 @@ class MutationEngine[T]:
         self.last_strategy = strategy_name
         
         # Dynamic per-seed scale: s_b = 1 - (1 - s₀)^{n_b+1}
-        if self.perturb_mode != "fixed" and self.input_spec is not None:
+        if self.perturb_mode != "fixed" and isinstance(self.input_spec, InputSpec):
             if self.input_spec.kind == InKind.LINF_BALL:
                 assert self.input_spec.eps is not None
                 _orig = seeds.original_tensor.to(self.device)
@@ -989,7 +992,7 @@ class MutationEngine[T]:
         
         # Project to InputSpec constraints
         if self.input_spec is not None:
-            mutated = self.input_spec.project(mutated)
+            mutated = self.input_spec.project(mutated, seeds.original_index)
         
         self.total_mutations += B
         return mutated

@@ -2,6 +2,9 @@ import logging
 from collections import OrderedDict
 
 import torch
+from torch import Tensor, nn
+from torch.utils.data import DataLoader
+
 from act.front_end.concept.input_spec import ConceptInputSpec
 from act.front_end.concept.output_spec import (
     CombinedOutputSpec,
@@ -18,8 +21,6 @@ from act.front_end.spec_creator_base import (
 )
 from act.front_end.specs import OutKind, OutputSpec
 from act.util.device_manager import get_default_device
-from torch import Tensor, nn
-from torch.utils.data import DataLoader
 
 logger = logging.getLogger(__name__)
 
@@ -34,6 +35,7 @@ class ConceptSpecCreator(BaseSpecCreator):
         self,
         concept_spec_kinds: list[ConceptOutKind],
         epsilons: list[float],
+        subtlety_thresholds: list[float],
         # Output spec type-specific
         confidence_threshold: float = 0.95,
         ranking_threshold: int = 5,
@@ -58,6 +60,7 @@ class ConceptSpecCreator(BaseSpecCreator):
         self.spec_types = concept_spec_kinds
 
         self.epsilons = epsilons
+        self.subtlety_thresholds = subtlety_thresholds
 
         self.confidence_threshold = confidence_threshold
         self.ranking_threshold = ranking_threshold
@@ -69,7 +72,15 @@ class ConceptSpecCreator(BaseSpecCreator):
         input_specs: list[ConceptInputSpec] = []
 
         for eps in self.epsilons:
-            input_specs.append(ConceptInputSpec(sample, mask, eps))
+            for subtlety_threshold in self.subtlety_thresholds:
+                input_specs.append(
+                    ConceptInputSpec(
+                        sample,
+                        mask,
+                        torch.tensor(eps),
+                        torch.tensor(subtlety_threshold),
+                    )
+                )
 
         return input_specs
 

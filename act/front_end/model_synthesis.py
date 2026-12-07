@@ -33,7 +33,7 @@ import torch.nn as nn
 from typing import Dict, Any, List, Literal, Tuple, Optional
 
 # Import ACT components
-from act.front_end.specs import BaseOutputSpec, InputSpec, OutputSpec, InKind, OutKind
+from act.front_end.specs import BaseInputSpec, BaseOutputSpec, InputSpec, OutputSpec, InKind, OutKind
 from act.front_end.spec_creator_base import LabeledInputTensor, SpecTuple
 from act.front_end.verifiable_model import (
     InputLayer,
@@ -68,14 +68,6 @@ def _is_fixed_model_input(labeled: LabeledInputTensor, spec: InputSpec) -> bool:
     )
 
 
-def _assert_same_center_shape(in_specs: List[InputSpec]) -> None:
-    """Require every ball spec to carry a center of the first spec's shape."""
-    first_center = in_specs[0].center
-    assert first_center is not None
-    assert all(s.center is not None and s.center.shape == first_center.shape for s in in_specs), \
-        f"InputSpec.center shape mismatch: {[s.center.shape if s.center is not None else None for s in in_specs]}"
-
-
 def _pad_unsafe_rows(out_specs: List[OutputSpec]) -> List[OutputSpec]:
     """Give every UNSAFE_LINEAR lane the group's largest row count.
 
@@ -102,13 +94,13 @@ def _pad_unsafe_rows(out_specs: List[OutputSpec]) -> List[OutputSpec]:
     return padded
 
 
-def _merge_specs_to_batch[O: BaseOutputSpec](
+def _merge_specs_to_batch[I: BaseInputSpec, T](
     lts: List[LabeledInputTensor],
-    in_specs: List[InputSpec],
-    out_specs: List[O],
+    in_specs: List[I],
+    out_specs: List[BaseOutputSpec[T]],
     in_kind: InKind,
     out_kind: str,
-) -> Tuple[LabeledInputTensor, InputSpec, O]:
+) -> Tuple[LabeledInputTensor, I, BaseOutputSpec[T]]:
     """
     Merge multiple single-sample specs into batched specs for efficient verification.
     
@@ -165,91 +157,9 @@ def _merge_specs_to_batch[O: BaseOutputSpec](
     # Merge input tensors: (1,C,H,W) * N → (N,C,H,W)
     tensor = torch.cat([lt.tensor for lt in lts], dim=0)
     labels = torch.cat([lt.label for lt in lts], dim=0) if all(lt.label is not None for lt in lts) else None
-    
-    # Merge input specs based on kind
-    p_norm: torch.Tensor | None = None
-    perturbed_positions: torch.Tensor | None = None
-    if in_kind == InKind.BOX:
-        # Assert all lb/ub tensors have the same shape
-        if len(in_specs) > 1:
-            first_lb_shape = in_specs[0].lb.shape
-            assert all(s.lb.shape == first_lb_shape for s in in_specs), \
-                f"InputSpec.lb shape mismatch: {[s.lb.shape for s in in_specs]}"
-            assert all(s.ub.shape == first_lb_shape for s in in_specs), \
-                f"InputSpec.ub shape mismatch: {[s.ub.shape for s in in_specs]}"
-        
-        lb = torch.cat([s.lb for s in in_specs], dim=0)
-        ub = torch.cat([s.ub for s in in_specs], dim=0)
-        center, eps = None, None
-    elif in_kind == InKind.LINF_BALL:
-        _assert_same_center_shape(in_specs)
-        
-        centers: List[torch.Tensor] = []
-        lbs: List[torch.Tensor] = []
-        ubs: List[torch.Tensor] = []
-        eps_values: List[torch.Tensor] = []
-        for spec in in_specs:
-            assert spec.center is not None and spec.eps is not None
-            centers.append(spec.center)
-            lbs.append(torch.clamp(spec.center - spec.eps, 0))
-            ubs.append(torch.clamp(spec.center + spec.eps, 1))
-            eps_values.append(spec.eps.reshape(-1)[0])
-        center = torch.cat(centers, dim=0)
-        lb = torch.cat(lbs, dim=0)
-        ub = torch.cat(ubs, dim=0)
-        eps = torch.stack(eps_values)
-        eps = eps.reshape(center.shape[0], *([1] * (center.ndim - 1)))
-    elif in_kind == InKind.LP_EMBEDDING:
-        _assert_same_center_shape(in_specs)
-
-        centers = []
-        lbs = []
-        ubs = []
-        eps_values = []
-        position_masks = []
-        p_norm_values = []
-        for spec in in_specs:
-            assert spec.center is not None and spec.eps is not None
-            spec_lb, spec_ub = spec.materialize_box_seed()
-            centers.append(spec.center)
-            lbs.append(spec_lb)
-            ubs.append(spec_ub)
-            eps_values.append(spec.eps.reshape(-1)[0])
-            position_masks.append((spec_lb != spec_ub).any(dim=-1))
-            p_norm = spec.p_norm if isinstance(spec.p_norm, torch.Tensor) else torch.tensor([float(spec.p_norm)])
-            p_norm_values.append(p_norm.reshape(-1)[0])
-
-        center = torch.cat(centers, dim=0)
-        lb = torch.cat(lbs, dim=0)
-        ub = torch.cat(ubs, dim=0)
-        eps = torch.stack(eps_values).reshape(center.shape[0], *([1] * (center.ndim - 1)))
-        p_norm = torch.stack(p_norm_values)
-        perturbed_positions = torch.cat(position_masks, dim=0)
-    elif in_kind == InKind.LIN_POLY:
-        # Grouped one lane at a time (see synthesize_models_and_seeds_from_specs).
-        (spec,) = in_specs
-        lb, ub, center, eps = spec.lb, spec.ub, None, None
-    else:
-        raise NotImplementedError(f"Batching for {in_kind} not implemented")
-    
-    # Create batched spec objects
     batched_lt = LabeledInputTensor(tensor=tensor, label=labels)
-    if in_kind == InKind.LP_EMBEDDING:
-        assert p_norm is not None and perturbed_positions is not None
-        batched_in = InputSpec(
-            kind=in_kind,
-            lb=lb,
-            ub=ub,
-            center=center,
-            eps=eps,
-            p_norm=p_norm,
-            perturbed_positions=perturbed_positions,
-        )
-    elif in_kind == InKind.LIN_POLY:
-        batched_in = in_specs[0]
-    else:
-        batched_in = InputSpec(kind=in_kind, lb=lb, ub=ub, center=center, eps=eps)
 
+    batched_in = type(in_specs[0]).batch(in_specs, in_kind)
     batched_out = type(out_specs[0]).batch(out_specs, out_kind)
     return batched_lt, batched_in, batched_out
 
@@ -258,11 +168,11 @@ def _merge_specs_to_batch[O: BaseOutputSpec](
 # 3) Model synthesis from spec creators
 # -----------------------------------------------------------------------------
 
-def _build_batched_model(
-    gkey: Tuple[str, str, "InKind", str],
-    grouped_specs: List[Tuple["LabeledInputTensor", "InputSpec", "OutputSpec", str]],
+def _build_batched_model[I: BaseInputSpec, T](
+    gkey: tuple[str, str, InKind, str],
+    grouped_specs: list[tuple[LabeledInputTensor, I, BaseOutputSpec[T], str]],
     pytorch_model: nn.Module
-) -> "VerifiableModel":
+) -> VerifiableModel[I, T]:
     """
     Build a batched VerifiableModel from grouped specs.
     
@@ -304,13 +214,13 @@ def _build_batched_model(
     return vm
 
 
-def synthesize_models_and_seeds_from_specs(
-    spec_results: list[SpecTuple],
+def synthesize_models_and_seeds_from_specs[I: BaseInputSpec, T](
+    spec_results: list[SpecTuple[I, T]],
     *,
     cd_group: Literal["value", "shape"] = "value",
-) -> Tuple[
-    Dict[Tuple[str, str, str, str], VerifiableModel],
-    Dict[Tuple[str, str, str, str], List[LabeledInputTensor]],
+) -> tuple[
+    dict[tuple[str, str, str, str], VerifiableModel[I, T]],
+    dict[tuple[str, str, str, str], list[LabeledInputTensor]],
 ]:
     """
     Synthesize wrapped models with automatic batching.
@@ -384,7 +294,7 @@ def synthesize_models_and_seeds_from_specs(
     # -------------------------------------------------------------------------
     # Synthesis Loop: Build batched models from grouped specs
     # -------------------------------------------------------------------------
-    synthesis_models: Dict[Tuple[str, str, str, str], nn.Module] = {}
+    synthesis_models: dict[tuple[str, str, str, str], VerifiableModel[I, T]] = {}
     synthesis_seeds: Dict[
         Tuple[str, str, str, str], List[LabeledInputTensor]
     ] = {}
@@ -421,7 +331,7 @@ def synthesize_models_from_specs(
     spec_results: list[SpecTuple],
     *,
     cd_group: Literal["value", "shape"] = "value",
-) -> dict[tuple[str, str, str, str], nn.Module]:
+) -> dict[tuple[str, str, str, str], VerifiableModel]:
     """Synthesize wrapped models with automatic batching."""
     synthesis_models, _ = synthesize_models_and_seeds_from_specs(
         spec_results, cd_group=cd_group
@@ -436,7 +346,7 @@ def model_synthesis(
     creator: str = 'torchvision',
     spec_overrides: Optional[Dict[str, Any]] = None,
     text_verification_overrides: Optional[Dict[str, Any]] = None,
-) -> Dict[Tuple[str, str, str, str], nn.Module]:
+) -> Dict[Tuple[str, str, str, str], VerifiableModel]:
     """
     Main model synthesis function using new spec creators.
     
@@ -665,6 +575,7 @@ def _smoke_compact_bert() -> None:
             assert tokens.wordpiece_tokens == [
                 "[CLS]", "hello", "play", "##ing", "world", "hello", "world", "hello", "[SEP]",
             ]
+            assert tokens.input_ids.tolist() == [2, 5, 7, 8, 6, 5, 6, 5, 3]
             seed = embedding_sum(loaded, tokens.input_ids, tokens.token_type_ids)
             changed = seed.clone()
             changed[:, 0, 0] += 0.25
