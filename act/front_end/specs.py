@@ -311,6 +311,28 @@ class InputSpec(BaseInputSpec):
             self.lb = self.center - eps_t
             self.ub = self.center + eps_t
 
+    def get_batch_size(self) -> int:
+        """Return the number of input instances represented by this spec."""
+        match self.kind:
+            case InKind.BOX:
+                assert self.lb is not None
+                return self.lb.shape[0]
+            case InKind.LP_EMBEDDING if self.center is not None and self.center.ndim == 2:
+                return 1  # A single [tokens, features] embedding.
+            case InKind.LINF_BALL | InKind.LP_EMBEDDING:
+                assert self.center is not None
+                return self.center.shape[0]
+            case InKind.LIN_POLY:
+                assert self.A is not None
+                match self.A.shape:
+                    case (batch_size, _, _) if batch_size != 1:
+                        return batch_size
+                    case _:
+                        # Shared constraints can still have per-instance box bounds.
+                        return self.lb.shape[0] if self.lb is not None and self.lb.ndim > 1 else 1
+            case _:
+                raise NotImplementedError(f"Batch size for {self.kind!r} is not implemented")
+
     def materialize_box_seed(self) -> tuple[torch.Tensor, torch.Tensor]:
         """Materialize the box seed used by interval and LP back ends.
 

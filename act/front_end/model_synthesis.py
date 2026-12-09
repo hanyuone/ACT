@@ -319,7 +319,7 @@ def synthesize_models_and_seeds_from_specs[I: BaseInputSpec, T](
     # -------------------------------------------------------------------------
     # Summary: Print statistics and return results
     # -------------------------------------------------------------------------
-    total_specs = sum(int(vm.input_spec.spec.lb.shape[0]) for vm in synthesis_models.values())
+    total_specs = sum(vm.input_spec.spec.get_batch_size() for vm in synthesis_models.values())
     
     print(f"\n🎉 Synthesis Complete:")
     print(f"   Total specs: {total_specs}")
