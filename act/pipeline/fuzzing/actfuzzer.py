@@ -304,7 +304,7 @@ class BaseFuzzer[T]:
             "ACTFuzzer requires VerifiableModel strict mode to be disabled; "
             "violations must be returned to PropertyChecker, not raised by forward()"
         )
-        self.model = wrapped_model.to(self.device)
+        self.model: VerifiableModel = wrapped_model.to(self.device)
 
         self.input_spec = self.model.input_spec.spec
         self.output_spec = self.model.output_spec.spec
@@ -327,7 +327,7 @@ class BaseFuzzer[T]:
             "on this seed/spec-row alignment"
         )
 
-        self.batch_size = self.input_spec.get_batch_size()
+        self.batch_size = self.model.batch_size
 
         # Initialize components
         self.mutation_engine = MutationEngine(

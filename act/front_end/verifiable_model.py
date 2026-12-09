@@ -150,6 +150,10 @@ class VerifiableModel[I: BaseInputSpec, T](nn.Module):
     @classmethod
     def get_strict_mode(cls) -> bool:
         return cls._strict_mode
+
+    @property
+    def batch_size(self) -> int:
+        return self.input_layer.shape[0]
     
     def forward(self, x, rows: Optional[torch.Tensor] = None):
         input_satisfied = True
