@@ -42,6 +42,9 @@ class ConceptInputSpec(BaseInputSpec):
     def get_kind(self) -> str:
         return "CONCEPT"
 
+    def get_batch_size(self) -> int:
+        return self.center.shape[0]
+
     def encode_linear(self) -> dict[str, Any]:
         raise NotImplementedError()
 
