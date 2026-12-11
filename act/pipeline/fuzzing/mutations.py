@@ -79,6 +79,7 @@ import numpy as np
 import torch
 from torch import nn
 
+from act.front_end.concept.input_spec import ConceptInputSpec
 from act.front_end.specs import BaseInputSpec, BaseOutputSpec, InKind, InputSpec, OutKind
 from act.front_end.verifiable_model import VerifiableModel
 from act.util.device_manager import get_default_device
@@ -977,6 +978,16 @@ class MutationEngine[I: BaseInputSpec, T]:
             perturb_size = s_b.view(*shape) * reach
             if self.perturb_mode == "adaptive_scalar":
                 perturb_size = perturb_size.mean(dim=list(range(1, perturb_size.dim())), keepdim=True)
+            strategy.perturb_size = perturb_size
+        elif self.perturb_mode != "fixed" and isinstance(self.input_spec, ConceptInputSpec):
+            # Assume that perturbation size is equivalent to original epsilon values
+            n = seeds.select_count.float().to(self.device)
+            s_b = 1.0 - (1.0 - self.perturb_scale) ** (n + 1.0)
+
+            reach = torch.max(batch_input - self.input_spec.lb, self.input_spec.ub - batch_input)
+            shape = [B] + [1] * (reach.dim() - 1)
+            perturb_size = s_b.view(*shape) * reach
+
             strategy.perturb_size = perturb_size
         
         if isinstance(strategy, GradientMutation):

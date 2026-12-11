@@ -35,7 +35,7 @@ class ConceptInputSpec(BaseInputSpec):
 
         assert image.shape == saliency_map.shape
 
-        change = saliency_map * eps
+        change = saliency_map * eps.reshape(eps.shape[0], *([1] * (len(saliency_map.shape) - 1)))
         self.lb = torch.clamp(image - change, 0.0, 1.0)
         self.ub = torch.clamp(image + change, 0.0, 1.0)
 
@@ -61,13 +61,13 @@ class ConceptInputSpec(BaseInputSpec):
 
         # Check individual `lb`/`ub` bounds
         bound_satisfied = (x >= lb) & (x <= ub)
-        if not all(bound_satisfied):
+        if not bound_satisfied.all():
             return x, bound_satisfied, "Bounds not satisfied"
 
         # Check distance bounds with subtlety threshold
         distances = x.dist(center, p=2)
         dist_satisfied = distances <= subtlety_threshold
-        if not all(dist_satisfied):
+        if not dist_satisfied.all():
             return x, dist_satisfied, "Bounds not satisfied"
 
         return x, dist_satisfied, "Bounds satisfied"
@@ -86,16 +86,12 @@ class ConceptInputSpec(BaseInputSpec):
 
         # Project each image onto the L2 ball around its own center.
         delta = tensor - center
-        distances = torch.linalg.vector_norm(delta.flatten(1), dim=1)
-        outside = distances > subtlety_threshold
-        scale = subtlety_threshold / torch.where(outside, distances, 1.0)
-        image_shape = (tensor.shape[0],) + (1,) * (tensor.ndim - 1)
-        tensor = torch.where(
-            outside.view(image_shape), center + delta * scale.view(image_shape), tensor
-        )
+        distance = delta.norm(p=2)
+        scale = torch.where(distance <= subtlety_threshold, 1, subtlety_threshold / distance)
+        projected = center + delta * scale.view(scale.shape[0], *([1] * (len(tensor.shape) - 1)))
 
         # Then clamp to be between `self.lb`, `self.ub`
-        return tensor.clamp(min=lb, max=ub)
+        return projected.clamp(min=lb, max=ub)
 
     @classmethod
     def batch(cls, in_specs: Sequence[Self], in_kind: str) -> Self:
