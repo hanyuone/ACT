@@ -1310,7 +1310,7 @@ class OutputSpec(BaseOutputSpec[torch.Tensor]):
         return slack - d_rows
 
     def get_kind(self) -> str:
-        return self.kind.value
+        return self.kind
 
     def get_y_true(self) -> torch.Tensor | None:
         return self.y_true
@@ -1506,7 +1506,7 @@ class OutputSpec(BaseOutputSpec[torch.Tensor]):
 
     @classmethod
     def batch(cls, out_specs: Sequence[Self], out_kind: str) -> Self:
-        assert isinstance(out_kind, OutKind)
+        assert out_kind in [e.value for e in OutKind]
 
         # Merge output specs: y_true and margin
         y_true = torch.cat([s.y_true for s in out_specs], dim=0) if all(s.y_true is not None for s in out_specs) else None

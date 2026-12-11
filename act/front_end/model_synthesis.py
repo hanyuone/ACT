@@ -285,9 +285,9 @@ def synthesize_models_and_seeds_from_specs[I: BaseInputSpec, T](
                         None if out_spec.d is None
                         else out_spec.d.detach().cpu().reshape(-1).numpy().tobytes(),
                     )
-            gkey = (data_source, mid, in_spec.kind, out_spec.get_kind(), cd_sig)
+            gkey = (data_source, mid, in_spec.get_kind(), out_spec.get_kind(), cd_sig)
             # A LIN_POLY lane keeps its own polytope A x <= b, so it is never merged.
-            if _is_fixed_model_input(lt, in_spec) or in_spec.kind == InKind.LIN_POLY:
+            if _is_fixed_model_input(lt, in_spec) or in_spec.get_kind() == InKind.LIN_POLY:
                 gkey += (result_index, idx)
             groups[gkey].append((lt, in_spec, out_spec, f"{data_source}:{model_name}:s{idx}"))
     
