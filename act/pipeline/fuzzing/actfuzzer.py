@@ -20,7 +20,6 @@ from typing import Any, Dict, List, Optional, Tuple
 import torch
 
 from act.front_end.spec_creator_base import LabeledInputTensor
-from act.front_end.specs import OutputSpec
 from act.front_end.verifiable_model import VerifiableModel
 from act.pipeline.fuzzing.checker import BaseCE, BasePropertyChecker, PropertyChecker
 from act.pipeline.fuzzing.corpus import SELECTION_STRATEGIES, FuzzingSeed, SeedCorpus
@@ -696,7 +695,6 @@ class ACTFuzzer(BaseFuzzer[torch.Tensor]):
         config: FuzzingConfig | None = None,
     ):
         self.output_spec = wrapped_model.output_spec.spec
-        assert isinstance(self.output_spec, OutputSpec)
 
         super().__init__(
             wrapped_model=wrapped_model,

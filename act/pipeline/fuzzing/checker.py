@@ -27,7 +27,7 @@ from typing import (
 
 import torch
 
-from act.front_end.specs import OutKind, OutputSpec
+from act.front_end.specs import BaseOutputSpec, OutKind
 from act.util.counterexample import output_violations
 
 if TYPE_CHECKING:
@@ -157,7 +157,7 @@ class PropertyChecker(BasePropertyChecker[torch.Tensor]):
         >>> # violations is List[Counterexample | None] of length B
     """
     
-    def __init__(self, output_spec: OutputSpec):
+    def __init__(self, output_spec: BaseOutputSpec):
         """Initialize property checker."""
         self.spec = output_spec
         self.infeasible_candidates = 0
