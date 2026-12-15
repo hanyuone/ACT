@@ -77,8 +77,8 @@ class ConceptSpecCreator(BaseSpecCreator):
                     ConceptInputSpec(
                         sample,
                         mask,
-                        torch.tensor(eps),
-                        torch.tensor(subtlety_threshold),
+                        torch.tensor([eps]),
+                        torch.tensor([subtlety_threshold]),
                     )
                 )
 
