@@ -78,8 +78,6 @@ class Confidence(ConceptOutputSpec):
         return self.y_true.shape[0]
 
     def severity(self, y: Tensor, rows: Tensor | None = None) -> Tensor:
-        assert self.y_true is not None
-
         if rows == None:
             y_true = self.y_true
             threshold = self.threshold

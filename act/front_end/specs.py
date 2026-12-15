@@ -1507,6 +1507,7 @@ class OutputSpec(BaseOutputSpec[torch.Tensor]):
     @classmethod
     def batch(cls, out_specs: Sequence[Self], out_kind: str) -> Self:
         assert out_kind in [e.value for e in OutKind]
+        out_kind = OutKind(out_kind)
 
         # Merge output specs: y_true and margin
         y_true = torch.cat([s.y_true for s in out_specs], dim=0) if all(s.y_true is not None for s in out_specs) else None
