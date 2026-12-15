@@ -860,7 +860,7 @@ class MutationEngine[I: BaseInputSpec, T]:
                 "fixed perturb_size=0.01"
             )
             return 0.01
-        
+    
         # Extract bounds based on InputSpec kind
         # BOX: explicit lb/ub bounds define the feasible region directly
         # LINF_BALL: feasible region is [center - eps, center + eps] (L∞ ball around center)
@@ -984,7 +984,10 @@ class MutationEngine[I: BaseInputSpec, T]:
             n = seeds.select_count.float().to(self.device)
             s_b = 1.0 - (1.0 - self.perturb_scale) ** (n + 1.0)
 
-            reach = torch.max(batch_input - self.input_spec.lb, self.input_spec.ub - batch_input)
+            reach = torch.max(
+                batch_input - self.input_spec.lb[rows],
+                self.input_spec.ub[rows] - batch_input
+            )
             shape = [B] + [1] * (reach.dim() - 1)
             perturb_size = s_b.view(*shape) * reach
 
