@@ -3,9 +3,8 @@ from enum import Enum
 from typing import Any, Self, cast
 
 import torch
-from torch import Tensor
-
 from act.front_end.specs import BaseOutputSpec, OutKind, OutputSpec
+from torch import Tensor
 
 
 class ConceptOutKind(str, Enum):

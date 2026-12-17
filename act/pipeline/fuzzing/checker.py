@@ -29,6 +29,7 @@ import torch
 
 from act.front_end.specs import BaseOutputSpec, OutKind
 from act.util.counterexample import output_violations
+from act.front_end.concept.output_spec import ConceptOutKind
 
 if TYPE_CHECKING:
     from act.pipeline.fuzzing.corpus import FuzzingSeed
@@ -214,7 +215,7 @@ class PropertyChecker(BasePropertyChecker[torch.Tensor]):
         kind = self.spec.get_kind()
         y_true = self.spec.get_y_true()
 
-        if kind not in (OutKind.TOP1_ROBUST, OutKind.MARGIN_ROBUST):
+        if kind not in (OutKind.TOP1_ROBUST, OutKind.MARGIN_ROBUST, ConceptOutKind.CONFIDENCE, ConceptOutKind.TOP_N, ConceptOutKind.TOP_IN_CATEGORY):
             return None
         
         if y_true is None:
