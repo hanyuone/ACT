@@ -73,7 +73,8 @@ class ConceptCE(BaseCE):
 
 class ConceptPropertyChecker(BasePropertyChecker[tuple[Tensor, Tensor]]):
     """
-    For `(concept_preds, class_preds)` and an `output_spec`, checks
+    For `(concept_preds, class_preds)` and an `output_spec`, checks whether certain
+    outputs have violated a property.
     """
 
     def __init__(self, spec: CombinedOutputSpec):
@@ -86,7 +87,7 @@ class ConceptPropertyChecker(BasePropertyChecker[tuple[Tensor, Tensor]]):
         input_satisfied: Tensor,
         outputs: tuple[Tensor, Tensor],
         seeds: FuzzingSeed,
-    ) -> tuple[Tensor, Sequence[BaseCE]]:
+    ) -> tuple[Tensor, Tensor, Sequence[BaseCE]]:
         if self.spec is None:
             raise ValueError("PropertyChecker requires an OutputSpec")
 
@@ -112,10 +113,11 @@ class ConceptPropertyChecker(BasePropertyChecker[tuple[Tensor, Tensor]]):
             )
 
         violations_mask = violations_mask & input_satisfied
-
-        return self._build_results(
+        ces = self._build_results(
             inputs, outputs, violations_mask, severity, seeds=seeds
         )
+
+        return violations_mask, severity, ces
 
     def _build_results(
         self,
@@ -124,7 +126,7 @@ class ConceptPropertyChecker(BasePropertyChecker[tuple[Tensor, Tensor]]):
         violations_mask: Tensor,
         severity: Tensor,
         seeds: FuzzingSeed,
-    ) -> tuple[Tensor, list[ConceptCE]]:
+    ) -> list[ConceptCE]:
         """Build Counterexample list from violation mask and return (mask, list)."""
         timestamp = time.time()
         violation_indices = violations_mask.nonzero(as_tuple=True)[0]
@@ -162,4 +164,4 @@ class ConceptPropertyChecker(BasePropertyChecker[tuple[Tensor, Tensor]]):
                 )
             )
 
-        return violations_mask, counterexamples
+        return counterexamples

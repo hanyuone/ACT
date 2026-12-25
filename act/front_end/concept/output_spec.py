@@ -3,8 +3,9 @@ from enum import Enum
 from typing import Any, Self, cast
 
 import torch
-from act.front_end.specs import BaseOutputSpec, OutKind, OutputSpec
 from torch import Tensor
+
+from act.front_end.specs import BaseOutputSpec, OutKind, OutputSpec
 
 
 class ConceptOutKind(str, Enum):
@@ -303,10 +304,15 @@ class CombinedOutputSpec(BaseOutputSpec[tuple[Tensor, Tensor]]):
     def severity(self, y: tuple[Tensor, Tensor], rows: Tensor | None = None) -> Tensor:
         concept_preds, class_preds = y
 
-        concept_severity = self.concept_spec.severity(concept_preds, rows)
-        class_severity = self.class_spec.severity(class_preds, rows)
+        concept_severity = self.concept_spec.severity(concept_preds, rows).clamp(min=0)
+        class_severity = self.class_spec.severity(class_preds, rows).clamp(min=0)
 
-        return torch.max(concept_severity, class_severity)
+        # Weight misalignments more heavily than if both are violated,
+        # the worse the misalignment the better
+        difference = (class_severity - concept_severity).abs()
+        maximum = torch.max(concept_severity, class_severity)
+
+        return (difference + maximum) / 2
 
     def violation(
         self, y: tuple[Tensor, Tensor], rows: Tensor | None = None

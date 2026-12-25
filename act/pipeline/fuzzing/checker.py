@@ -17,11 +17,9 @@ from pathlib import Path
 from typing import (
     TYPE_CHECKING,
     Any,
-    List,
     Optional,
     Protocol,
     Self,
-    Tuple,
     cast,
 )
 
@@ -36,29 +34,26 @@ if TYPE_CHECKING:
 
 
 class BaseCE(Protocol):
-    def summary(self) -> str:
-        ...
-        
-    def to_dict(self) -> dict[str, object]:
-        ...
+    def summary(self) -> str: ...
+
+    def to_dict(self) -> dict[str, object]: ...
 
     def save(self, path: str | Path) -> None:
         """Save counterexample to disk."""
         torch.save(self.to_dict(), path)
 
     @classmethod
-    def load(cls, path: str | Path) -> Self:
-        ...
+    def load(cls, path: str | Path) -> Self: ...
 
 
 @dataclass
 class Counterexample(BaseCE):
     """
     Counterexample with full details.
-    
+
     Represents an input that violates the OutputSpec property.
     This is the primary output of ACTFuzzer.
-    
+
     Attributes:
         input: Input tensor that caused violation (perturbed)
         output: Model's output on this input
@@ -71,6 +66,7 @@ class Counterexample(BaseCE):
             was built. ``None`` for kinds that carry no label (RANGE, LINEAR_LE,
             UNSAFE_LINEAR).
     """
+
     input: torch.Tensor
     output: torch.Tensor
     seed_input: torch.Tensor
@@ -129,6 +125,7 @@ class Counterexample(BaseCE):
 # Property Checking
 # =============================================================================
 
+
 class BasePropertyChecker[T]:
     @abstractmethod
     def check(
@@ -137,51 +134,55 @@ class BasePropertyChecker[T]:
         input_satisfied: torch.Tensor,
         outputs: T,
         seeds: FuzzingSeed,
-    ) -> tuple[torch.Tensor, Sequence[BaseCE]]:
+    ) -> tuple[torch.Tensor, torch.Tensor, Sequence[BaseCE]]:
+        """
+        Check B samples for violations in parallel.
+
+        Args:
+            inputs: Input tensors [B, C, H, W] or [B, D]
+            input_satisfied: Boolean mask [B] which shows which tensors satisfy input specs
+            outputs: Model outputs [B, num_classes]
+            seeds: FuzzingSeed batch with labels, original tensors, and indices
+
+        Returns:
+            Tuple of: (
+                `violations_mask` BoolTensor[B],
+                `severities` Tensor[B],
+                `counterexamples` List[Counterexample] for violations only
+            )
+        """
         ...
 
 
 class PropertyChecker(BasePropertyChecker[torch.Tensor]):
     """
     Vectorized property checker for violation detection.
-    
+
     Supports all OutKind types through OutputSpec.violation():
     - TOP1_ROBUST: Top prediction must equal true label
     - MARGIN_ROBUST: Margin to runner-up must exceed threshold
     - RANGE: Output must be within [lb, ub]
     - LINEAR_LE: Linear constraint c^T y <= d must hold
     - UNSAFE_LINEAR: Output must not enter the unsafe linear region
-    
+
     Example:
         >>> checker = PropertyChecker(output_spec)
         >>> violations = checker.check(inputs, outputs, labels)
         >>> # violations is List[Counterexample | None] of length B
     """
-    
+
     def __init__(self, output_spec: BaseOutputSpec):
         """Initialize property checker."""
         self.spec = output_spec
         self.infeasible_candidates = 0
-    
+
     def check(
         self,
         inputs: torch.Tensor,
         input_satisfied: torch.Tensor,
         outputs: torch.Tensor,
         seeds: FuzzingSeed,
-    ) -> tuple[torch.Tensor, list[Counterexample]]:
-        """
-        Check B samples for violations in parallel.
-        
-        Args:
-            inputs: Input tensors [B, C, H, W] or [B, D]
-            input_satisfied: Boolean mask [B] which shows which tensors satisfy input specs
-            outputs: Model outputs [B, num_classes]
-            seeds: FuzzingSeed batch with labels, original tensors, and indices
-        
-        Returns:
-            Tuple of (violations_mask BoolTensor[B], List[Counterexample] for violations only)
-        """
+    ) -> tuple[torch.Tensor, torch.Tensor, list[Counterexample]]:
         input_satisfied = input_satisfied.to(
             device=outputs.device, dtype=torch.bool
         ).reshape(-1)
@@ -190,7 +191,7 @@ class PropertyChecker(BasePropertyChecker[torch.Tensor]):
                 "Input feasibility mask must have shape "
                 f"({inputs.shape[0]},), got {tuple(input_satisfied.shape)}"
             )
-        
+
         violations_mask, severity = output_violations(
             outputs, self.spec, rows=seeds.original_index
         )
@@ -204,10 +205,12 @@ class PropertyChecker(BasePropertyChecker[torch.Tensor]):
                 f"(total: {self.infeasible_candidates})"
             )
         violations_mask = violations_mask & input_satisfied
-        return self._build_results(
+        ces = self._build_results(
             inputs, outputs, violations_mask, severity, seeds=seeds
         )
-    
+
+        return violations_mask, severity, ces
+
     def _label_targets(self) -> Optional[torch.Tensor]:
         """Flattened y_true labels, or None when the spec kind carries no label."""
         assert self.spec is not None
@@ -215,34 +218,40 @@ class PropertyChecker(BasePropertyChecker[torch.Tensor]):
         kind = self.spec.get_kind()
         y_true = self.spec.get_y_true()
 
-        if kind not in (OutKind.TOP1_ROBUST, OutKind.MARGIN_ROBUST, ConceptOutKind.CONFIDENCE, ConceptOutKind.TOP_N, ConceptOutKind.TOP_IN_CATEGORY):
+        if kind not in (
+            OutKind.TOP1_ROBUST,
+            OutKind.MARGIN_ROBUST,
+            ConceptOutKind.CONFIDENCE,
+            ConceptOutKind.TOP_N,
+            ConceptOutKind.TOP_IN_CATEGORY,
+        ):
             return None
-        
+
         if y_true is None:
             raise ValueError(f"{kind} requires an OutputSpec with y_true")
-        
+
         return y_true.reshape(-1)
-    
+
     def _build_results(
         self,
         inputs: torch.Tensor,
         outputs: torch.Tensor,
         violations_mask: torch.Tensor,
         severity: torch.Tensor,
-        seeds: 'FuzzingSeed',
-    ) -> Tuple[torch.Tensor, List[Counterexample]]:
+        seeds: FuzzingSeed,
+    ) -> list[Counterexample]:
         """Build Counterexample list from violation mask and return (mask, list)."""
         assert self.spec is not None
         timestamp = time.time()
         violation_indices = violations_mask.nonzero(as_tuple=True)[0]
         targets = self._label_targets()
-        
-        counterexamples: List[Counterexample] = []
-        
+
+        counterexamples: list[Counterexample] = []
+
         for idx in violation_indices:
             i = int(idx.item())
             spec_row = int(seeds.original_index[i].item())
-            true_class: Optional[int] = None
+            true_class: int | None = None
             if targets is not None:
                 # y_true is either shared across rows ([1]) or one label per row ([N]).
                 target_index = 0 if targets.numel() == 1 else spec_row
@@ -259,5 +268,5 @@ class PropertyChecker(BasePropertyChecker[torch.Tensor]):
                     true_class=true_class,
                 )
             )
-        
-        return violations_mask, counterexamples
+
+        return counterexamples

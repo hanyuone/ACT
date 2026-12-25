@@ -41,6 +41,8 @@ from act.pipeline.gui.fuzzer_gui import (
 from act.util.device_manager import get_default_device
 from act.util.format_utils import rule
 from act.util.path_config import get_pipeline_log_dir
+from act.front_end.specs import BaseInputSpec
+from act.front_end import InputSpec
 
 
 @dataclass
@@ -113,6 +115,9 @@ class FuzzingConfig:
     # Stop as soon as the first counterexample is found (for a fast pre-attack:
     # total_time then measures time-to-first-counterexample). Default off.
     stop_on_first_violation: bool = False
+
+    # Use the *severity* of a violation in the calculation of a seed's energy.
+    use_severity_in_energy: bool = False
 
     # Tensor dtype for the pipeline tier. See act/config/pipeline.yaml for why
     # this deliberately differs from the back_end tier.
@@ -236,7 +241,7 @@ class FuzzingReport:
         print(f"✅ Report saved to {os.path.relpath(output_dir)}")
 
 
-class BaseFuzzer[T]:
+class BaseFuzzer[I: BaseInputSpec, T]:
     """
     Inference-based whitebox fuzzer for neural network verification.
 
@@ -265,7 +270,7 @@ class BaseFuzzer[T]:
 
     def __init__(
         self,
-        wrapped_model: VerifiableModel[T],
+        wrapped_model: VerifiableModel[I, T],
         initial_seeds: list[LabeledInputTensor],
         property_checker: BasePropertyChecker,
         config: FuzzingConfig | None = None,
@@ -524,8 +529,8 @@ class BaseFuzzer[T]:
         input_satisfied = output["input_satisfied_per_sample"]
         outputs = output["output"]
 
-        # 4. violation check — returns (BoolTensor[B], List[Counterexample])
-        violation_mask, counterexamples = self.property_checker.check(
+        # 4. violation check — returns (BoolTensor[B], Tensor[B], List[Counterexample])
+        violation_mask, severity, counterexamples = self.property_checker.check(
             inputs=inputs,
             input_satisfied=input_satisfied,
             outputs=outputs,
@@ -543,7 +548,12 @@ class BaseFuzzer[T]:
 
         # 6. energy computation (fully vectorized)
         interesting_mask = violation_mask | cov_interesting
-        energies = cov_interesting.float() * 10.0 + violation_mask.float() * 100.0
+
+        if self.config.use_severity_in_energy:
+            energies = cov_interesting.float() * 10.0 + violation_mask.float() * severity * 100.0
+        else:
+            energies = cov_interesting.float() * 10.0 + violation_mask.float() * 100.0
+
         energies = torch.clamp(energies, min=0.1)
 
         # 7. counterexamples — already sparse list from checker
@@ -685,7 +695,7 @@ class BaseFuzzer[T]:
         return report
 
 
-class ACTFuzzer(BaseFuzzer[torch.Tensor]):
+class ACTFuzzer(BaseFuzzer[InputSpec, torch.Tensor]):
     """Fuzzer configured with ACT's standard OutputSpec property checker."""
 
     def __init__(
